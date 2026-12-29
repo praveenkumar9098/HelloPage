@@ -16,7 +16,7 @@ pr: none
 variables:
   azureServiceConnection: 'azure-connection'
   acrName: 'REPLACE_ME'                  # from: terraform output acr_name
-  githubRepo: 'REPLACE_ME/hellopage'     # your-github-username/hellopage
+  githubRepo: 'praveenkumar9098/hellopage'     # your-github-username/hellopage
   imageTag: '$(Build.BuildId)'           # every run gets a new number
 
 pool:
