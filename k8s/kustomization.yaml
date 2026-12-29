@@ -1,0 +1,12 @@
+# Lists our Kubernetes files and sets the image to run.
+# The pipeline changes newName and newTag below; ArgoCD then deploys the change.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hellopage
+resources:
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: hellopage
+    newName: REPLACE_ME/hellopage
+    newTag: "0"

@@ -1,0 +1,40 @@
+# Deployment: keep 2 copies (pods) of our container running
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hellopage
+  labels:
+    app: hellopage
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hellopage
+  template:
+    metadata:
+      labels:
+        app: hellopage
+    spec:
+      containers:
+        - name: hellopage
+          image: hellopage            # kustomization.yaml swaps in the real ACR name and tag
+          ports:
+            - containerPort: 8080
+          readinessProbe:             # send traffic only when /healthz answers
+            httpGet:
+              path: /healthz
+              port: 8080
+          livenessProbe:              # restart the pod if /healthz stops answering
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false

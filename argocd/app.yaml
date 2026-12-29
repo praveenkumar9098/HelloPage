@@ -1,0 +1,22 @@
+# Tells ArgoCD: keep the cluster matching the k8s/ folder in my GitHub repo
+# Install with: kubectl apply -f argocd/app.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hellopage
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/REPLACE_ME/hellopage.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hellopage
+  syncPolicy:
+    automated:
+      prune: true      # delete what was removed from Git
+      selfHeal: true   # undo changes made by hand
+    syncOptions:
+      - CreateNamespace=true

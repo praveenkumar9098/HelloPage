@@ -1,0 +1,12 @@
+# Terraform: plugins, state and saved plans
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+
+# Secrets and local settings
+.env
+
+# OS files
+.DS_Store
+Thumbs.db

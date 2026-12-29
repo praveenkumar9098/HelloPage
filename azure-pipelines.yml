@@ -1,0 +1,84 @@
+# HelloPage pipeline: 1) scan  2) build, scan, push the image  3) update the image tag in Git
+# ArgoCD sees the new tag in Git and deploys it to AKS.
+#
+# One-time setup in Azure DevOps (see the guide, Stage 6):
+#   - Service connection "azure-connection" (Azure Resource Manager)
+#   - Secret pipeline variable GITHUB_TOKEN (a GitHub token that may push to this repo)
+#   - Fill in the two REPLACE_ME values below
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr: none
+
+variables:
+  azureServiceConnection: 'azure-connection'
+  acrName: 'REPLACE_ME'                  # from: terraform output acr_name
+  githubRepo: 'REPLACE_ME/hellopage'     # your-github-username/hellopage
+  imageTag: '$(Build.BuildId)'           # every run gets a new number
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+  # ---------- Stage 1: look for secrets and unsafe settings ----------
+  - stage: Scan
+    jobs:
+      - job: scan
+        steps:
+          - checkout: self
+            fetchDepth: 0                # full history, so Gitleaks checks every commit
+          - script: |
+              docker run --rm -v "$(Build.SourcesDirectory):/repo" \
+                zricethezav/gitleaks:v8.30.1 detect --source=/repo --verbose
+            displayName: 'Gitleaks: secrets in Git history'
+          - script: |
+              docker run --rm -v "$(Build.SourcesDirectory):/src" \
+                bridgecrew/checkov:3.4.15 -d /src --framework dockerfile terraform --compact --soft-fail
+            displayName: 'Checkov: unsafe settings (report only)'
+
+  # ---------- Stage 2: build the image, scan it, push it to ACR ----------
+  - stage: Build
+    dependsOn: Scan
+    jobs:
+      - job: image
+        steps:
+          - task: AzureCLI@2
+            displayName: 'Build, Trivy scan, push to ACR'
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -e
+                IMAGE="$(acrName).azurecr.io/hellopage:$(imageTag)"
+                docker build -t "$IMAGE" site
+                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                  aquasec/trivy:0.69.3 image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE"
+                az acr login --name $(acrName)
+                docker push "$IMAGE"
+
+  # ---------- Stage 3: write the new tag into k8s/kustomization.yaml ----------
+  - stage: Release
+    dependsOn: Build
+    jobs:
+      - job: update_tag
+        steps:
+          - checkout: self
+          - script: |
+              set -e
+              REPO="https://x-access-token:${GITHUB_TOKEN}@github.com/$(githubRepo).git"
+              git config user.email "pipeline@hellopage.local"
+              git config user.name "Azure Pipelines"
+              git fetch "$REPO" main
+              git checkout -B main FETCH_HEAD
+              sed -i "s|newName: .*|newName: $(acrName).azurecr.io/hellopage|" k8s/kustomization.yaml
+              sed -i "s|newTag: .*|newTag: \"$(imageTag)\"|" k8s/kustomization.yaml
+              git add k8s/kustomization.yaml
+              git commit -m "Release hellopage $(imageTag) [skip ci]" || echo "Nothing to change"
+              git push "$REPO" main
+            displayName: 'Update the image tag in Git (ArgoCD deploys it)'
+            env:
+              GITHUB_TOKEN: $(GITHUB_TOKEN)
